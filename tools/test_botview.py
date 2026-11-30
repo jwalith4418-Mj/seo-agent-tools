@@ -121,6 +121,14 @@ class ParseRobotsTest(unittest.TestCase):
         self.assertEqual(verdicts["GPTBot"], "blocked")
         self.assertEqual(verdicts["ClaudeBot"], "allowed (not blocked)")
 
+    def test_later_group_does_not_block_an_earlier_agent(self):
+        verdicts = botview.parse_robots(
+            "User-agent: GPTBot\nDisallow: /private\n\n"
+            "User-agent: *\nDisallow: /\n"
+        )
+        self.assertEqual(verdicts["GPTBot"], "allowed (not blocked)")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+
     def test_path_disallow_is_not_a_block(self):
         # Only "Disallow: /" counts as blocking an AI crawler.
         verdicts = botview.parse_robots("User-agent: *\nDisallow: /admin/\n")

@@ -156,6 +156,7 @@ def parse_robots(text):
     """Return {bot: 'allowed'|'blocked'|'not mentioned'} for AI bots."""
     rules = {}
     current = []
+    group_has_rule = False
     if not text:
         return {b: "unknown (no robots.txt)" for b in AI_BOTS}
     for line in text.splitlines():
@@ -164,11 +165,17 @@ def parse_robots(text):
             continue
         k, v = [x.strip() for x in line.split(":", 1)]
         if k.lower() == "user-agent":
+            # Consecutive User-agent lines name the same group. Once a rule
+            # has appeared, the next agent starts a new group instead.
+            if group_has_rule:
+                current = []
+                group_has_rule = False
             current.append(v)
-        elif k.lower() == "disallow":
+        else:
+            group_has_rule = True
+        if k.lower() == "disallow":
             for agent in current:
-                if v == "/":
-                    rules[agent.lower()] = "blocked"
+                rules[agent.lower()] = "blocked" if v == "/" else "allowed (not blocked)"
     out = {}
     for bot in AI_BOTS:
         # A wildcard "User-agent: *" rule applies to every bot.
@@ -494,3 +501,4 @@ if __name__ == "__main__":
             print_overview(r)
     else:
         generate(target)
+
