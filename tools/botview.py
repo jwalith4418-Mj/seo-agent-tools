@@ -153,34 +153,59 @@ class PageParser(HTMLParser):
 
 
 def parse_robots(text):
-    """Return {bot: 'allowed'|'blocked'|'not mentioned'} for AI bots."""
-    rules = {}
-    current = []
-    group_has_rule = False
+    """Return a site-wide AI-crawler verdict for each known user agent."""
     if not text:
         return {b: "unknown (no robots.txt)" for b in AI_BOTS}
+
+    # Track whether each agent has a matching group separately from its
+    # root-level rules. A specific group takes precedence over "*", even
+    # when it contains Allow directives but no Disallow: /.
+    rules = {}
+    specific_agents = set()
+    current = []
+    group_has_rule = False
+
     for line in text.splitlines():
         line = line.split("#")[0].strip()
         if not line or ":" not in line:
             continue
-        k, v = [x.strip() for x in line.split(":", 1)]
-        if k.lower() == "user-agent":
-            # Consecutive User-agent lines name the same group. Once a rule
-            # has appeared, the next agent starts a new group instead.
+        key, value = [part.strip() for part in line.split(":", 1)]
+        key = key.lower()
+
+        if key == "user-agent":
+            # Consecutive User-agent lines belong to one group. Only Allow
+            # and Disallow records end that group; Sitemap does not.
             if group_has_rule:
                 current = []
                 group_has_rule = False
-            current.append(v)
-        else:
+            current.append(value)
+            if value != "*":
+                specific_agents.add(value.lower())
+        elif key in ("allow", "disallow"):
             group_has_rule = True
-        if k.lower() == "disallow":
-            for agent in current:
-                rules[agent.lower()] = "blocked" if v == "/" else "allowed (not blocked)"
+            if value == "/":
+                for agent in current:
+                    agent_rules = rules.setdefault(
+                        agent.lower(),
+                        {"allow_root": False, "disallow_root": False},
+                    )
+                    if key == "allow":
+                        agent_rules["allow_root"] = True
+                    else:
+                        agent_rules["disallow_root"] = True
+
+    def verdict(agent):
+        agent_rules = rules.get(agent, {})
+        # At equal path length, Allow takes precedence over Disallow.
+        if agent_rules.get("disallow_root") and not agent_rules.get("allow_root"):
+            return "blocked"
+        return "allowed (not blocked)"
+
     out = {}
     for bot in AI_BOTS:
-        # A wildcard "User-agent: *" rule applies to every bot.
-        out[bot] = rules.get(bot.lower(),
-                             rules.get("*", "allowed (not blocked)"))
+        name = bot.lower()
+        # Use a specific group when present; otherwise fall back to "*".
+        out[bot] = verdict(name) if name in specific_agents else verdict("*")
     return out
 
 
